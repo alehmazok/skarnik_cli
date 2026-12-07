@@ -1,0 +1,56 @@
+# Release config: `git tag v0.1.0 && git push origin v0.1.0` runs .github/workflows/release.yml.
+version: 2
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - main: ./cmd/skarnik
+    binary: skarnik
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+
+archives:
+  - formats: [tar.gz]
+    name_template: "skarnik_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files: [LICENSE, README.md]
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+  filters:
+    exclude: ["^docs:", "^test:", "^ci:"]
+
+# Homebrew tap in this same repository (Casks/skarnik.rb):
+#   brew install --cask alehmazok/skarnik_cli/skarnik  (after: brew tap alehmazok/skarnik_cli https://github.com/alehmazok/skarnik_cli)
+homebrew_casks:
+  - name: skarnik
+    repository:
+      owner: alehmazok
+      name: skarnik_cli
+      branch: main
+    directory: Casks
+    homepage: https://github.com/alehmazok/skarnik_cli
+    description: Belarusian dictionary (Skarnik) in the terminal
+    license: MIT
+    commit_author:
+      name: skarnik-release-bot
+      email: skarnikapp@gmail.com
+    # The binaries are not notarized: drop the quarantine flag so macOS runs them.
+    hooks:
+      post:
+        install: |
+          if OS.mac?
+            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/skarnik"]
+          end
