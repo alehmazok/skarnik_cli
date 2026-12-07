@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Format
+        if: runner.os == 'Linux'
+        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+      - run: go vet ./...
+      - run: go test -race ./...
+
+  # The search against the apps' reference results, over the real headword index from skarnik.app (~2.5 MB).
+  golden:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Download the index
+        run: |
+          mkdir -p "$RUNNER_TEMP/index"
+          for d in belrus rusbel tsbm; do
+            curl -fsS --retry 5 --retry-delay 20 --retry-all-errors --compressed \
+              "https://skarnik.app/offline-data/index/$d" -o "$RUNNER_TEMP/index/$d.tsv"
+          done
+      - run: go test -run TestGolden -v ./internal/search
+        env:
+          SKARNIK_TEST_INDEX: ${{ runner.temp }}/index
+
+  release-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: release --snapshot --clean --skip=publish
